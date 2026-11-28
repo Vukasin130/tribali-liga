@@ -32,10 +32,16 @@ function weekEnd(monday: Date): Date {
 }
 
 function gameweekName(row: any): string {
+  const phase = String(row.phase || "").trim().toLowerCase();
+  // A round-robin phase - whether it's a plain league's "regular" or a tournament's own
+  // "group" stage - is just numbered rounds within it, same as a plain league: round 3 of
+  // a group stage is "Kolo 3", never the phase's own configured name ("Grupna faza").
+  // Only a genuinely stage-based phase (knockout, third place, or some other named
+  // phase) should show its own name instead of a bare round number.
+  if (phase === "league" || phase === "regular" || phase === "group") return `Kolo ${row.round}`;
   const phaseName = String(row.phase_name || "").trim();
   if (phaseName && !/^regular/i.test(phaseName)) return phaseName;
-  const phase = String(row.phase || "").trim().toLowerCase();
-  if (phase && phase !== "league" && phase !== "regular") return phaseName || phase;
+  if (phase) return phaseName || phase;
   return `Kolo ${row.round}`;
 }
 
