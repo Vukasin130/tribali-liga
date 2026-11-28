@@ -2,6 +2,7 @@ import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+  applyFantasyPoolPriceAdjustment,
   backfillUnmovedPlayerPrices,
   createFantasySeason,
   recomputeGameweekPoints,
@@ -705,6 +706,48 @@ describe("releaseAllLockedPrices", () => {
 
       const result = await releaseAllLockedPrices(seasonId, testActor);
       assert.equal(result.released, 0);
+    } finally {
+      await cleanupTestData(tracker);
+    }
+  });
+});
+
+describe("applyFantasyPoolPriceAdjustment", () => {
+  test("floors anyone below the floor, then raises everyone by the same amount, without locking anyone", async () => {
+    const tracker = newFixtureTracker();
+    try {
+      const competitionId = await createTestCompetition(tracker);
+      const team = await createTestTeam(tracker, competitionId);
+      const cheap = await createTestPlayer(tracker, team);
+      const mid = await createTestPlayer(tracker, team);
+      const expensive = await createTestPlayer(tracker, team);
+      const seasonId = await createTestFantasySeason(tracker, [competitionId]);
+      await syncFantasySeasonPool(seasonId, testActor);
+
+      await setFantasyPoolPlayerPrice(seasonId, cheap, { price: 4, isPriceLocked: false }, testActor);
+      await setFantasyPoolPlayerPrice(seasonId, mid, { price: 7, isPriceLocked: false }, testActor);
+      await setFantasyPoolPlayerPrice(seasonId, expensive, { price: 11, isPriceLocked: false }, testActor);
+
+      const result = await applyFantasyPoolPriceAdjustment(seasonId, { floor: 6, raise: 2 }, testActor);
+      assert.equal(result.updatedPlayers, 3);
+
+      const rows = await query<{ player_id: string; current_price: string; base_price: string; is_price_locked: boolean }>(
+        "select player_id, current_price, base_price, is_price_locked from public.fantasy_player_pool where fantasy_season_id = $1",
+        [seasonId]
+      );
+      const byPlayer = new Map(rows.rows.map((row) => [row.player_id, row]));
+
+      // 4 is below the floor of 6, so it's lifted to 6 first, then +2 -> 8.
+      assert.equal(Number(byPlayer.get(cheap)!.current_price), 8);
+      // 7 is already above the floor, so the floor does nothing - just +2 -> 9.
+      assert.equal(Number(byPlayer.get(mid)!.current_price), 9);
+      // 11 is well above the floor - just +2 -> 13.
+      assert.equal(Number(byPlayer.get(expensive)!.current_price), 13);
+
+      for (const row of rows.rows) {
+        assert.equal(Number(row.base_price), Number(row.current_price), "base_price should match the new current_price");
+        assert.equal(row.is_price_locked, false, "this bulk adjustment must never lock a player's price");
+      }
     } finally {
       await cleanupTestData(tracker);
     }

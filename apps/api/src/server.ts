@@ -75,6 +75,7 @@ import {
   setFantasyPoolPlayerPrice,
   releaseAllLockedPrices,
   backfillUnmovedPlayerPrices,
+  applyFantasyPoolPriceAdjustment,
   recomputeGameweekPoints,
   setFantasySeasonPicks,
   syncFantasySeasonPool,
@@ -959,6 +960,16 @@ const server = http.createServer(async (req, res) => {
     if (adminFantasySeasonBackfillMatch && req.method === "POST") {
       requireAdmin(sessionUser);
       sendJson(res, 200, { ok: true, data: await backfillUnmovedPlayerPrices(adminFantasySeasonBackfillMatch[1], sessionUser) });
+      return;
+    }
+
+    const adminFantasySeasonPriceAdjustmentMatch = url.pathname.match(/^\/admin\/fantasy-seasons\/([^/]+)\/pool\/price-adjustment$/);
+    if (adminFantasySeasonPriceAdjustmentMatch && req.method === "POST") {
+      requireAdmin(sessionUser);
+      sendJson(res, 200, {
+        ok: true,
+        data: await applyFantasyPoolPriceAdjustment(adminFantasySeasonPriceAdjustmentMatch[1], await readJson(req), sessionUser)
+      });
       return;
     }
 

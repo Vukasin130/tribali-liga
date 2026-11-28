@@ -339,6 +339,41 @@ export async function setFantasyPoolPlayerPrice(seasonId: string, playerId: stri
   return getPoolPlayerRow(seasonId, playerId);
 }
 
+// A one-time, whole-pool reprice (e.g. "let the floor be 6, then raise everyone by 2") -
+// distinct from setFantasyPoolPlayerPrice, which targets one player and always locks it.
+// This never locks anything: it resets base_price alongside current_price (same as a
+// manual single-player set) so the player counts as a fresh, unmoved baseline afterward,
+// but leaves is_price_locked exactly as it was - prices stay free to move with form.
+export async function applyFantasyPoolPriceAdjustment(
+  seasonId: string,
+  payload: { floor?: number; raise?: number },
+  actor: Actor
+) {
+  await ensureSeasonTx({ query } as unknown as PoolClient, seasonId);
+  const floor = payload.floor !== undefined ? Number(payload.floor) : 0;
+  const raise = payload.raise !== undefined ? Number(payload.raise) : 0;
+  if (!Number.isFinite(floor) || floor < 0) throw httpError(400, "Donja granica cene mora biti pozitivan broj.");
+  if (!Number.isFinite(raise) || raise < 0) throw httpError(400, "Povecanje cene mora biti pozitivan broj.");
+
+  const result = await query(
+    `update public.fantasy_player_pool
+     set current_price = greatest(current_price, $2) + $3,
+         base_price = greatest(current_price, $2) + $3,
+         last_price_delta = 0,
+         updated_at = now()
+     where fantasy_season_id = $1
+     returning id`,
+    [seasonId, floor, raise]
+  );
+  await audit(actor, "fantasy.season.pool.price-adjustment", "fantasySeason", seasonId, {
+    floor,
+    raise,
+    updatedPlayers: result.rowCount
+  });
+  await cancelOverBudgetTeamPicks(seasonId, actor);
+  return { updatedPlayers: result.rowCount || 0 };
+}
+
 // Clears the current-squad picks (only in gameweeks still open for editing - a locked
 // or finished round is already-played history and is never rewritten) of any team in
 // this season whose total spend now exceeds its budget_cap. Safe to call after any
