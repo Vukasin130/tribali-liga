@@ -275,15 +275,29 @@ export async function listPlayers(filters: { teamId?: string; competitionId?: st
   return attachTeams(result.rows.map(normalizePlayer));
 }
 
+// Serbian Latin diacritics an admin very often leaves out while typing (and the stored
+// name very often keeps) - "Bajic" has to still find "Bajić", in either direction, or
+// this search quietly misses an existing player and the admin creates a duplicate
+// instead. Plain lower() + like gave zero tolerance for that mismatch (a real incident:
+// three separate duplicate players created for Zimska liga because of exactly this).
+function foldSerbianDiacritics(value: string): string {
+  return value
+    .replace(/[čć]/gi, "c")
+    .replace(/š/gi, "s")
+    .replace(/ž/gi, "z")
+    .replace(/đ/gi, "d");
+}
+
 export async function searchPlayers(searchQuery: string) {
   const q = String(searchQuery || "").trim();
   if (!q) return [];
   const result = await query(
     `select p.* from public.players p
-     where p.is_active = true and lower(p.display_name) like $1
+     where p.is_active = true
+       and translate(lower(p.display_name), 'čćžšđ', 'cczsd') like $1
      order by p.display_name
      limit 20`,
-    [`%${q.toLowerCase()}%`]
+    [`%${foldSerbianDiacritics(q.toLowerCase())}%`]
   );
   return attachTeams(result.rows.map(normalizePlayer));
 }
