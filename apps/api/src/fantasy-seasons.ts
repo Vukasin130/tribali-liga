@@ -13,6 +13,12 @@ const MIN_PRICE = 4;
 // only floors at MIN_PRICE and is deliberately uncapped above it, so a genuinely
 // in-form player can climb past this all season.
 const MAX_MANUAL_PRICE = 15;
+// The floor every pool's prices were deliberately raised to (applyFantasyPoolPriceAdjustment,
+// "let the lowest price be 6, then +2 across the board") - a brand-new player synced in
+// afterward (a new team added, a new club's roster filled in, etc.) must debut at this same
+// floor too, not at calculate_base_price's own un-adjusted default - otherwise every later
+// addition quietly undercuts the floor the admin already set for everyone else.
+const DEBUT_PRICE_FLOOR = 8;
 const PRICE_STEP = 0.1;
 // Flat penalty for a player whose team played this round but who the admin left out of
 // that specific match's lineup entirely (not present that day) - distinct from, and much
@@ -246,10 +252,13 @@ export async function syncFantasySeasonPool(seasonId: string, actor: Actor | nul
            $2::uuid, roster.competition_id, roster.player_id, roster.team_id, roster.price, roster.price, true
          from (
            select t.competition_id, p.id as player_id, t.id as team_id, tr.created_at as roster_created_at,
-             case when ps.player_id is null
-               then coalesce(prev.current_price, calculate_base_price(0, 0, 0, 0))
-               else calculate_base_price(coalesce(ps.fantasy_points,0), coalesce(ps.goals,0), coalesce(ps.assists,0), coalesce(ps.saves,0))
-             end as price
+             greatest(
+               $3::numeric,
+               case when ps.player_id is null
+                 then coalesce(prev.current_price, calculate_base_price(0, 0, 0, 0))
+                 else calculate_base_price(coalesce(ps.fantasy_points,0), coalesce(ps.goals,0), coalesce(ps.assists,0), coalesce(ps.saves,0))
+               end
+             ) as price
            from public.players p
            join public.team_rosters tr on tr.player_id = p.id and tr.is_active = true
            join public.teams t on t.id = tr.team_id
@@ -272,7 +281,7 @@ export async function syncFantasySeasonPool(seasonId: string, actor: Actor | nul
            availability_note = null,
            updated_at = now()
          returning id`,
-        [competitionId, seasonId]
+        [competitionId, seasonId, DEBUT_PRICE_FLOOR]
       );
       available += inserted.rowCount ?? 0;
 

@@ -712,6 +712,30 @@ describe("releaseAllLockedPrices", () => {
   });
 });
 
+describe("syncFantasySeasonPool", () => {
+  test("a brand-new player with no stats debuts at the established price floor, not calculate_base_price's own lower default", async () => {
+    const tracker = newFixtureTracker();
+    try {
+      const competitionId = await createTestCompetition(tracker);
+      const team = await createTestTeam(tracker, competitionId);
+      const freshPlayer = await createTestPlayer(tracker, team);
+      const seasonId = await createTestFantasySeason(tracker, [competitionId]);
+
+      await syncFantasySeasonPool(seasonId, testActor);
+
+      const rows = await query<{ current_price: string; base_price: string }>(
+        "select current_price, base_price from public.fantasy_player_pool where fantasy_season_id = $1 and player_id = $2",
+        [seasonId, freshPlayer]
+      );
+      assert.equal(rows.rowCount, 1);
+      assert.ok(Number(rows.rows[0].current_price) >= 8, `expected debut price >= 8, got ${rows.rows[0].current_price}`);
+      assert.ok(Number(rows.rows[0].base_price) >= 8, `expected debut base_price >= 8, got ${rows.rows[0].base_price}`);
+    } finally {
+      await cleanupTestData(tracker);
+    }
+  });
+});
+
 describe("applyFantasyPoolPriceAdjustment", () => {
   test("floors anyone below the floor, then raises everyone by the same amount, without locking anyone", async () => {
     const tracker = newFixtureTracker();
